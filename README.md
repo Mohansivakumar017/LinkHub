@@ -1,7 +1,5 @@
 # LinkHub
 
-> Status: application code and Docker Compose deployment workflows are implemented, but this repository is not a live production deployment. Before public use, provision and verify the external production infrastructure and integrations listed under [Operating notes](#operating-notes).
-
 LinkHub is an enterprise-grade link management SaaS for organizations that need secure smart links, analytics, team collaboration, and operational control. It is designed as a production-quality platform similar to Bitly Enterprise and TinyURL, but extended with private links, admin controls, org-level governance, rate limits, API key operations, and operational monitoring.
 
 ## Why this exists
@@ -314,7 +312,7 @@ The implementation includes the production-grade backend, frontend shell, org fl
 ## Operating notes
 
 - Local development runs through Docker Compose.
-- Compose assigns the frontend proxy the fixed address `172.31.240.2`; the API trusts forwarded client-IP headers only from that address. If that subnet conflicts with an existing Docker network, change the public network subnet, frontend address, and API `FORWARDED_ALLOW_IPS` together. For deployments with another reverse proxy in front of the frontend, add only that proxy's verified source address to `FORWARDED_ALLOW_IPS`.
+- Compose assigns the frontend proxy the fixed address `172.31.240.2`; the API trusts forwarded client-IP headers only from that address. The public Docker network reserves its upper half (`172.31.240.128/25`) for dynamic container addresses so they cannot collide with fixed service IPs. If that subnet conflicts with an existing Docker network, change the public network subnet, dynamic range, fixed service addresses, and API `FORWARDED_ALLOW_IPS` together. For deployments with another reverse proxy in front of the frontend, add only that proxy's verified source address to `FORWARDED_ALLOW_IPS`.
 - Mailpit is used for verification email testing in local and CI smoke flows.
 - Local `PUBLIC_BASE_URL` is `http://localhost:8080`, the browser-facing frontend origin used by QR codes and email action links.
 - Redis is used for rate limiting and cache policy.

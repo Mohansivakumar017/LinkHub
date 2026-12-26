@@ -32,10 +32,21 @@ jobs:
             -f docker-compose.yml -f docker-compose.production.yml config --format json \
             | python3 -c '
           import json, sys
+          from ipaddress import ip_network
           from urllib.parse import unquote, urlsplit
 
           config = json.load(sys.stdin)
           services = config["services"]
+          public_network = config["networks"]["public"]["ipam"]["config"][0]
+          subnet = ip_network(public_network["subnet"])
+          dynamic_range = ip_network(public_network["ip_range"])
+          fixed_addresses = (ip_network("172.31.240.2/32"),
+                             ip_network("172.31.240.3/32"),
+                             ip_network("172.31.240.5/32"),
+                             ip_network("172.31.240.6/32"))
+          if not dynamic_range.subnet_of(subnet) or any(
+                  address.overlaps(dynamic_range) for address in fixed_addresses):
+              raise SystemExit("public network dynamic IP range overlaps a reserved service address")
           required = ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "REDIS_PASSWORD",
                       "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD",
                       "SMTP_FROM_EMAIL", "SMTP_USE_TLS", "ALERT_EMAIL_TO", "PLATFORM_ADMIN_EMAILS")

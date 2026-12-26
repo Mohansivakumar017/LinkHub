@@ -392,6 +392,7 @@ networks:
     ipam:
       config:
         - subnet: 172.31.240.0/24
+          ip_range: 172.31.240.128/25
   internal:
     driver: bridge
     internal: true
