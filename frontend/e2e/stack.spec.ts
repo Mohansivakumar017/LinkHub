@@ -361,6 +361,7 @@ test("authenticated user can verify, create an organization, and rotate an API k
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   await page.getByRole("navigation", { name: "Link management" }).getByRole("link", { name: "Manage links" }).click();
+  await page.getByLabel("Search links").fill("Old alias");
   await page.getByRole("button", { name: "Load links" }).click();
   const oldAliasRow = page.locator(".link-row").filter({ hasText: "Old alias" });
   await expect(oldAliasRow).toBeVisible();
