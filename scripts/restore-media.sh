@@ -46,9 +46,8 @@ if [[ "${CONFIRM_MEDIA_RESTORE:-}" != "${media_volume}" ]]; then
   exit 2
 fi
 
-gzip -dc -- "${BACKUP_PATH}" \
-  | docker compose "${compose_args[@]}" exec -T api \
-    python -m app.infrastructure.media_archive restore
+docker compose "${compose_args[@]}" exec -T api \
+  python -m app.infrastructure.media_archive restore < "${BACKUP_PATH}"
 
 printf 'Restored media files into volume "%s" from %s\n' \
   "${media_volume}" "${BACKUP_PATH}"

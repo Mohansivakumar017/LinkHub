@@ -1,11 +1,14 @@
 import gzip
+import io
 import os
 import subprocess
+import tarfile
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 BACKUP_SCRIPT = REPOSITORY_ROOT / "scripts" / "backup-postgres.sh"
 RESTORE_SCRIPT = REPOSITORY_ROOT / "scripts" / "restore-postgres.sh"
+RESTORE_MEDIA_SCRIPT = REPOSITORY_ROOT / "scripts" / "restore-media.sh"
 
 
 def _mock_docker(tmp_path: Path) -> dict[str, str]:
@@ -114,3 +117,48 @@ def test_restore_requires_exact_database_confirmation_and_valid_gzip(
     assert corrupt.returncode == 2
     assert "not a valid gzip file" in corrupt.stderr
     assert Path(env["DOCKER_CALL_LOG"]).read_text() == calls_before_corrupt_backup
+
+
+def test_media_restore_passes_the_compressed_archive_to_the_container(
+    tmp_path: Path,
+) -> None:
+    binary_dir = tmp_path / "bin"
+    binary_dir.mkdir()
+    docker = binary_dir / "docker"
+    docker.write_text(
+        """#!/bin/sh
+case "$*" in
+  *"ps -q api"*) printf 'api-container' ;;
+  *"inspect --format"*) printf 'linkhub_media_data' ;;
+  *"media_archive restore"*) cat > "$MEDIA_RESTORE_CAPTURE" ;;
+  *) exit 99 ;;
+esac
+"""
+    )
+    docker.chmod(0o755)
+    env = os.environ | {
+        "PATH": f"{binary_dir}:{os.environ['PATH']}",
+        "CONFIRM_MEDIA_RESTORE": "linkhub_media_data",
+        "MEDIA_RESTORE_CAPTURE": str(tmp_path / "restored.tar.gz"),
+    }
+
+    backup_path = tmp_path / "backup.tar.gz"
+    archive = io.BytesIO()
+    payload = b"original-avatar"
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        entry = tarfile.TarInfo("avatars/user.png")
+        entry.size = len(payload)
+        tar.addfile(entry, io.BytesIO(payload))
+    backup_path.write_bytes(archive.getvalue())
+
+    result = subprocess.run(
+        [str(RESTORE_MEDIA_SCRIPT), str(backup_path)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert Path(env["MEDIA_RESTORE_CAPTURE"]).read_bytes() == archive.getvalue()
