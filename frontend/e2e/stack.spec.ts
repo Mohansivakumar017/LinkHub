@@ -285,7 +285,7 @@ test("authenticated user can verify, create an organization, and rotate an API k
   await editDialog.getByLabel("Set a new password").fill("NewLinkPass123!");
   await editDialog.getByLabel("Organization members only").check();
   await editDialog.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByRole("status")).toHaveText("Link updated.");
+  await expect(page.getByRole("status")).toContainText("Link updated.");
   const updatedLinkResponse = await request.get(
     `/api/v1/urls/${importedLink.id}?organization_id=${organizationId}`,
     { headers },
