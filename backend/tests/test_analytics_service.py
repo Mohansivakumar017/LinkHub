@@ -23,9 +23,11 @@ class FakeClickRepo:
     def __init__(self) -> None:
         self.counts: dict = {}
         self.created = 0
+        self.clicks: list[dict] = []
 
     async def create_click(self, **kwargs):
         self.created += 1
+        self.clicks.append(kwargs)
         url_id = kwargs["url_id"]
         self.counts[url_id] = self.counts.get(url_id, 0) + 1
         return SimpleNamespace(**kwargs)
@@ -80,6 +82,15 @@ class FakeCache:
 
     async def delete(self, short_code):
         self.deleted.append(short_code)
+
+
+class FakeGeoLocationResolver:
+    def __init__(self) -> None:
+        self.looked_up_ip: str | None = None
+
+    def lookup(self, ip_address: str | None) -> tuple[str | None, str | None]:
+        self.looked_up_ip = ip_address
+        return "US", "Seattle"
 
 
 class CachedURLCache(FakeCache):
@@ -298,6 +309,47 @@ async def test_password_protected_link_requires_valid_password() -> None:
 
     result = await service.track_click("secret", context, password="correct-password")
     assert result["original_url"] == "https://example.com"
+
+
+@pytest.mark.asyncio
+async def test_track_click_stores_server_resolved_country_and_city() -> None:
+    url = SimpleNamespace(
+        id=uuid4(),
+        organization_id=uuid4(),
+        short_code="located",
+        original_url="https://example.com",
+        is_deleted=False,
+        is_archived=False,
+        expires_at=None,
+        one_time=False,
+        click_limit=None,
+        is_private=False,
+    )
+    clicks = FakeClickRepo()
+    geo_location = FakeGeoLocationResolver()
+    service = AnalyticsService(
+        session=FakeSession(),
+        click_repo=clicks,
+        url_repo=FakeURLRepo(url),
+        org_member_repo=FakeOrgMemberRepo(),
+        cache=FakeCache(),
+        geo_location_resolver=geo_location,
+    )
+
+    await service.track_click(
+        "located",
+        ClickContext(
+            ip_address="203.0.113.12",
+            user_agent="ua",
+            referrer=None,
+            country="untrusted-country",
+            city="untrusted-city",
+        ),
+    )
+
+    assert geo_location.looked_up_ip == "203.0.113.12"
+    assert clicks.clicks[0]["country"] == "US"
+    assert clicks.clicks[0]["city"] == "Seattle"
 
 
 @pytest.mark.asyncio

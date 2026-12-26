@@ -116,8 +116,10 @@ class URLService:
         old_code = item.short_code
         if "custom_alias" in changes:
             raw_alias = changes["custom_alias"]
-            if raw_alias is None:
-                changes.pop("custom_alias")
+            if raw_alias is None or not raw_alias.strip():
+                if item.custom_alias is not None:
+                    changes["short_code"] = await self._resolve_short_code(None)
+                changes["custom_alias"] = None
             else:
                 alias = self._sanitize_alias(raw_alias)
                 if alias != item.short_code and await self._urls.is_alias_taken(alias):
@@ -228,11 +230,7 @@ class URLService:
 
     async def bulk_delete(self, organization_id: UUID, requester_user_id: UUID, ids: list[UUID]) -> int:
         await self._require_manager(organization_id, requester_user_id)
-        items = []
-        for url_id in ids:
-            item = await self._urls.get_by_id(url_id)
-            if item and item.organization_id == organization_id and not item.is_deleted:
-                items.append(item)
+        items = await self._urls.get_active_by_ids_for_org(organization_id, ids)
         deleted = await self._urls.bulk_soft_delete(organization_id, ids)
         await self._record_audit(
             requester_user_id, "url.bulk_deleted", "organization", str(organization_id),

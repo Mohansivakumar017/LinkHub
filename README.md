@@ -1,6 +1,6 @@
 # LinkHub
 
-> Status: implementation complete for the repository scope. Review the production deployment checklist before exposing this application publicly.
+> Status: application code and Docker Compose deployment workflows are implemented, but this repository is not a live production deployment. Before public use, provision and verify the external production infrastructure and integrations listed under [Operating notes](#operating-notes).
 
 LinkHub is an enterprise-grade link management SaaS for organizations that need secure smart links, analytics, team collaboration, and operational control. It is designed as a production-quality platform similar to Bitly Enterprise and TinyURL, but extended with private links, admin controls, org-level governance, rate limits, API key operations, and operational monitoring.
 
@@ -67,6 +67,8 @@ Docker makes the stack portable and reproducible across local, CI, and deploymen
 
 ### Monitoring: Prometheus + Grafana
 These tools give the project operational visibility into API performance, system health, and platform-level metrics for serious production readiness.
+Prometheus evaluates API availability, 5xx rate, p95 latency, URL-cache errors, and active-account metric failures from `monitoring/alerts.yml`; view their state at the Prometheus `/alerts` page. The optional Alertmanager profile sends grouped and resolved notifications by SMTP using the production SMTP settings and `ALERT_EMAIL_TO`; production Compose always enables Alertmanager. For local Mailpit delivery, start Compose with `SMTP_PASSWORD= COMPOSE_PROFILES=alerting,local-only docker compose up -d`.
+The Grafana overview includes enabled account count as `linkhub_active_user_accounts`; this is an account-status metric, not a count of users currently online.
 
 ### Logging: structured JSON logs
 Structured logs improve correlation, debugging, and alerting across services. They also help SRE teams diagnose production incidents faster.
@@ -233,6 +235,8 @@ URLs ──< Clicks
 ## API design
 
 The backend is versioned under `/api/v1` to keep the public contract predictable while allowing future evolution.
+The current relational model and foreign-key relationships are documented in the
+[ER diagram](./docs/architecture/erd.md).
 
 Examples:
 
@@ -244,7 +248,19 @@ Examples:
 
 Link resources support `POST`, `GET /{id}`, `PATCH`, soft `DELETE`, archive/restore,
 duplicate, bulk operations, QR download, and public resolve/redirect routes.
+Organization link listings support offset pagination, case-insensitive search across
+short code, title, and destination URL, archive filtering, and stable sorting by
+creation time, update time, or short code.
 Analytics time series support `daily`, `weekly`, and `monthly` granularities.
+Country and city breakdowns use a local MaxMind GeoLite2 City database; no visitor IP
+is sent to an external geolocation service. Set `GEOIP_DATABASE_PATH` to the database
+path inside the API container (the Compose stack mounts `./data/geoip` at
+`/app/geoip`). Obtain and update the database under MaxMind's current terms, place it
+at `data/geoip/GeoLite2-City.mmdb`, and set the environment value to
+`/app/geoip/GeoLite2-City.mmdb`. If no database is configured, country and city
+analytics are stored as unknown; other click tracking continues normally. Location
+enrichment applies to new clicks only and does not retroactively update historical
+analytics.
 
 API conventions:
 
@@ -291,7 +307,7 @@ The project is being implemented in a production-first sequence:
 7. Background workers — complete
 8. Admin features — complete
 9. Monitoring — complete
-10. Deployment — complete for Docker Compose and host-proxy operation
+10. Deployment — Docker Compose and host-proxy workflows are implemented; live deployment requires operator-owned infrastructure and credentials
 
 The implementation includes the production-grade backend, frontend shell, org flows, protected link handling, Redis controls, daily/weekly/monthly analytics, admin UI, organization-scoped API keys, CI flow, and Docker orchestration.
 
@@ -309,9 +325,11 @@ The implementation includes the production-grade backend, frontend shell, org fl
 - Organization owners/admins can view pending invitations, resend them with a rotated single-use token, or revoke them. If mail dispatch fails after an invitation is saved, the pending invitation remains visible and can be retried or revoked.
 - Invitations cannot be issued to existing organization members; if an invitee joins through another path before accepting, acceptance returns a conflict and does not silently mark the invitation accepted.
 - Environment variables are configured through backend env files and deployment secrets.
-- For a production Compose deployment, copy `backend/.env.production.example` to `backend/.env.production`, replace every `REPLACE_*` value with generated secrets (`openssl rand -hex 32` produces URL-safe random values), and set the public HTTPS hostname consistently in `PUBLIC_BASE_URL` and `CORS_ORIGINS`. Use the same generated value for `REDIS_PASSWORD` and the Redis DSN password. The Redis DSN uses `redis://` because the Compose Redis service is password-protected on a private Docker network but does not terminate TLS; use `rediss://` only when pointing at a Redis service configured for TLS.
+- For a production Compose deployment, copy `backend/.env.production.example` to `backend/.env.production`, replace every `REPLACE_*` value with generated secrets (`openssl rand -hex 32` produces URL-safe random values), and configure real mail service and alert recipient addresses. Set the public HTTPS origin consistently in `PUBLIC_BASE_URL` and `CORS_ORIGINS`, and set a verified `PLATFORM_ADMIN_EMAILS` address so administrative access can be bootstrapped. `POSTGRES_PASSWORD` must exactly match the password in `POSTGRES_DSN`; `POSTGRES_DB` and `POSTGRES_USER` must also match its database and username. Use the same generated value for `REDIS_PASSWORD` and the Redis DSN password. Startup validation checks these credentials, reserved example domains, HTTPS origins, SMTP settings, and administrator configuration before allowing the API to become healthy. The Redis DSN uses `redis://` because the Compose Redis service is password-protected on a private Docker network but does not terminate TLS; use `rediss://` only when pointing at a Redis service configured for TLS.
+- A real public deployment still requires an operator-provisioned host, DNS, and TLS reverse proxy; production secrets and working SMTP credentials plus a deliverable `ALERT_EMAIL_TO`; and durable off-host backup storage with a tested recovery policy. To enable country/city analytics, separately obtain and maintain the licensed GeoLite2 database described above. These external resources are not bundled or represented by successful local/CI checks.
 - Deploy with `docker compose --env-file backend/.env.production -f docker-compose.yml -f docker-compose.production.yml up -d --build`. Compose interpolation uses `--env-file`; the service `env_file` alone does not supply `${...}` values used by Compose.
-- Use `scripts/production-up.sh` to build/start the production overlay and `scripts/production-verify.sh` to check service state and readiness. Create a compressed PostgreSQL backup with `scripts/backup-postgres.sh`; set `COMPOSE_ENV_FILE` when backing up a production overlay.
+- The production API can be horizontally scaled with `docker compose --env-file backend/.env.production -f docker-compose.yml -f docker-compose.production.yml up -d --build --scale api=3`. Nginx re-resolves the Compose API service name and Prometheus discovers API replicas through Docker DNS; `scripts/production-verify.sh` checks every running API replica.
+- Use `scripts/production-up.sh` to build/start the production overlay; it refuses environment files with `REPLACE_WITH_*` template values or reserved example/local hostnames. Compose healthchecks probe the API, frontend, Celery worker via broker ping, scheduler process, PostgreSQL, Redis, Prometheus, Alertmanager, and Grafana. Use `scripts/production-verify.sh` to require every service to be running and healthy, migrations to have exited successfully, and API readiness to pass. Back up PostgreSQL and uploaded media separately with `scripts/backup-postgres.sh` and `scripts/backup-media.sh`; set `COMPOSE_ENV_FILE` when backing up a production overlay. Restore PostgreSQL with `COMPOSE_ENV_FILE=backend/.env.production CONFIRM_RESTORE=linkhub scripts/restore-postgres.sh backups/<backup>.sql.gz`; replace `linkhub` with the actual database name. Restore media with `COMPOSE_ENV_FILE=backend/.env.production CONFIRM_MEDIA_RESTORE=<media-volume-name> scripts/restore-media.sh backups/<media-backup>.tar.gz`; the script prints the exact confirmation value before proceeding. Media restore overlays files from the archive and does not delete extra files. Run both restores in a maintenance window, and verify the targets and take separate pre-restore backups first. The PostgreSQL restore validates gzip integrity and applies SQL in one transaction; media restore rejects unsafe archive paths and links.
 - Production publishes only the frontend on `127.0.0.1:8080` for a host TLS reverse proxy and does not publish the API, PostgreSQL, Redis, Prometheus, or Grafana ports. Configure the host proxy to terminate HTTPS and forward to `http://127.0.0.1:8080`, preserve the original `Host`, and set `X-Forwarded-Proto https`; do not expose port 8080 directly to the internet. Keep production secrets out of source control.
 - Before upgrades, take a PostgreSQL backup. The Compose `migrate` service applies migrations before the API, worker, and scheduler start. Verify `https://<hostname>/api/v1/ready`, and inspect `docker compose ... ps` and logs before considering a release healthy.
 - Deleting a link soft-deletes its record and releases its short code for reuse. Existing bookmarks and QR codes continue resolving by code, so they will point to a replacement link if that code is reused. Click history remains attached to the original link record; analytics identifies deleted history separately from an active replacement. If the alias has been reused, an administrator cannot restore the old link until the active replacement releases that alias.

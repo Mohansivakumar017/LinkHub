@@ -11,6 +11,7 @@ __pycache__/
 .coverage
 htmlcov/
 *.egg-info/
+*.mmdb
 
 # Node dependencies and build output
 node_modules/
@@ -37,3 +38,6 @@ frontend/test-results/
 /PROJECT_HANDOFF.md
 /IMPLEMENTATION_LOG.md
 /NEXT_AGENT_PROMPT.md
+/data/geoip/*
+!/data/geoip/.gitkeep
+/backups/

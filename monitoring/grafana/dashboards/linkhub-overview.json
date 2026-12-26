@@ -29,6 +29,27 @@
         { "expr": "sum(rate(linkhub_url_cache_misses_total[5m]))", "legendFormat": "misses" },
         { "expr": "sum(rate(linkhub_url_cache_errors_total[5m]))", "legendFormat": "errors" }
       ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Active user accounts",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [{ "expr": "max(linkhub_active_user_accounts)", "legendFormat": "enabled accounts" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "URL cache hit ratio",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "min": 0, "max": 1 },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(linkhub_url_cache_hits_total[5m])) / clamp_min(sum(rate(linkhub_url_cache_hits_total[5m])) + sum(rate(linkhub_url_cache_misses_total[5m])), 1e-9)",
+          "legendFormat": "hit ratio"
+        }
+      ]
     }
   ],
   "schemaVersion": 39,

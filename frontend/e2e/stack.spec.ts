@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 
 const mailpitBaseUrl = process.env.E2E_MAILPIT_URL ?? "http://localhost:8025";
@@ -40,6 +41,19 @@ test("authentication entry enforces required fields", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Sign in", exact: true }).last().click();
   await expect(page.locator("input:invalid")).toHaveCount(2);
+});
+
+test("email action tokens stay out of request URLs and are cleared from browser history", async ({ page }) => {
+  await page.route("**/api/v1/auth/verify-email", route =>
+    route.fulfill({ status: 204 })
+  );
+  await page.goto("/auth?keep=campaign#mode=verify&token=fragment-token");
+
+  await expect(page.getByLabel("Verification or reset token")).toHaveValue("fragment-token");
+  await expect.poll(() => new URL(page.url()).hash).toBe("");
+  await expect.poll(() => new URL(page.url()).search).toBe("?keep=campaign");
+  await page.getByRole("button", { name: "Verify email" }).click();
+  await expect(page.getByRole("status")).toHaveText("Your email is verified. You can sign in now.");
 });
 
 test("authenticated user can verify, create an organization, and rotate an API key", async ({ page, request }) => {
@@ -204,6 +218,24 @@ test("authenticated user can verify, create an organization, and rotate an API k
     original_url: "https://example.com/acceptance-protected",
   });
 
+  const protectedSharedPage = await page.context().newPage();
+  await protectedSharedPage.route("https://example.com/acceptance-protected", (route) =>
+    route.fulfill({ status: 200, body: "Protected shared destination" }),
+  );
+  await protectedSharedPage.goto(`/?link=${encodeURIComponent(link.short_code)}`);
+  await expect(protectedSharedPage.getByRole("alert")).toHaveText(
+    "This link is password protected. Enter the password to continue.",
+  );
+  await protectedSharedPage.getByLabel("Link password").fill("WrongPass123!");
+  await protectedSharedPage.getByRole("button", { name: "Open with password" }).click();
+  await expect(protectedSharedPage.getByRole("alert")).toHaveText(
+    "That password is incorrect. Try again.",
+  );
+  await protectedSharedPage.getByLabel("Link password").fill("LinkPass123!");
+  await protectedSharedPage.getByRole("button", { name: "Open with password" }).click();
+  await expect(protectedSharedPage).toHaveURL("https://example.com/acceptance-protected");
+  await protectedSharedPage.close();
+
   await page.goto("/auth");
   await page.evaluate(({ accessToken, refreshToken, selectedOrganization }) => {
     localStorage.setItem("linkhub_access_token", accessToken);
@@ -222,6 +254,76 @@ test("authenticated user can verify, create an organization, and rotate an API k
     .fill("original_url,title\nhttps://example.com/acceptance-import,Imported link");
   await page.getByRole("button", { name: "Import pasted links" }).click();
   await expect(page.getByRole("status")).toContainText("Imported 1 links.");
+
+  const importedLinksResponse = await request.get(
+    `/api/v1/urls/organizations/${organizationId}?search=acceptance-import`,
+    { headers },
+  );
+  expect(importedLinksResponse.status()).toBe(200);
+  const [importedLink] = await importedLinksResponse.json() as Array<{ id: string }>;
+  expect(importedLink).toBeDefined();
+  await page.getByRole("navigation", { name: "Link management" })
+    .getByRole("link", { name: "Manage links" }).click();
+  await page.getByLabel("Search links").fill("acceptance-import");
+  await page.getByRole("button", { name: "Load links" }).click();
+  const importedRow = page.locator(".link-row").filter({ hasText: "Imported link" });
+  await expect(importedRow).toBeVisible();
+  await page.getByLabel("Sort links").selectOption("short_code_asc");
+  const sortedLinksResponse = page.waitForResponse(response =>
+    response.url().includes(`/urls/organizations/${organizationId}`)
+      && response.url().includes("sort=short_code")
+      && response.url().includes("descending=false"),
+  );
+  await page.getByRole("button", { name: "Load links" }).click();
+  expect((await sortedLinksResponse).status()).toBe(200);
+  await expect(importedRow).toBeVisible();
+  await importedRow.getByRole("button", { name: "Edit" }).click();
+  const editDialog = page.getByRole("dialog");
+  await editDialog.getByLabel("Custom alias").fill(`edited-${Date.now()}`);
+  await editDialog.getByLabel("Expiration date").fill("2030-01-02T03:04");
+  await editDialog.getByLabel("Click limit").fill("50");
+  await editDialog.getByLabel("Set a new password").fill("NewLinkPass123!");
+  await editDialog.getByLabel("Organization members only").check();
+  await editDialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status")).toHaveText("Link updated.");
+  const updatedLinkResponse = await request.get(
+    `/api/v1/urls/${importedLink.id}?organization_id=${organizationId}`,
+    { headers },
+  );
+  expect(updatedLinkResponse.status()).toBe(200);
+  const updatedLink = await updatedLinkResponse.json() as {
+    custom_alias: string;
+    click_limit: number;
+    is_private: boolean;
+    password_protected: boolean;
+    expires_at: string;
+  };
+  expect(updatedLink).toMatchObject({
+    custom_alias: expect.stringMatching(/^edited-/),
+    click_limit: 50,
+    is_private: true,
+    password_protected: true,
+  });
+  expect(Date.parse(updatedLink.expires_at)).toBeGreaterThan(Date.now());
+
+  await page.getByRole("navigation", { name: "Link management" })
+    .getByRole("link", { name: "Import CSV" }).click();
+  const importFixture = readFileSync(
+    new URL("../../sample_links_import.csv", import.meta.url),
+    "utf8",
+  );
+  const uniqueAliasSuffix = `e2e-${Date.now()}`;
+  const uniqueImportFixture = importFixture.replace(
+    /,([a-z]+-home),/g,
+    (_match, alias: string) => `,${alias}-${uniqueAliasSuffix},`,
+  );
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "sample_links_import.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(uniqueImportFixture),
+  });
+  await page.getByRole("button", { name: "Upload and import" }).click();
+  await expect(page.getByRole("status")).toContainText("Uploaded 20 links.");
 
   const reusedAliasCode = `reuse-${Date.now()}`;
   const oldAlias = await request.post("/api/v1/urls", {

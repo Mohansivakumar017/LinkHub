@@ -1,4 +1,10 @@
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+)
 
 REQUEST_COUNT = Counter(
     "linkhub_http_requests_total",
@@ -32,6 +38,14 @@ RATE_LIMIT_EXCEEDED = Counter(
     "Number of HTTP requests rejected because the client rate limit was exhausted.",
     ("path",),
 )
+ACTIVE_USER_ACCOUNTS = Gauge(
+    "linkhub_active_user_accounts",
+    "Number of user accounts enabled on the LinkHub platform.",
+)
+ACTIVE_USER_ACCOUNT_QUERY_ERRORS = Counter(
+    "linkhub_active_user_account_query_errors_total",
+    "Number of failed database reads for the active user account metric.",
+)
 
 
 def route_label(request_path: str, route: object | None) -> str:
@@ -58,6 +72,8 @@ def metrics_payload() -> bytes:
 
 
 __all__ = [
+    "ACTIVE_USER_ACCOUNTS",
+    "ACTIVE_USER_ACCOUNT_QUERY_ERRORS",
     "CACHE_ERRORS",
     "CACHE_HITS",
     "CACHE_MISSES",

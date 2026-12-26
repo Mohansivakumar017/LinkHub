@@ -27,6 +27,7 @@ dependencies = [
   "Pillow>=10.0,<13.0",
   "qrcode[pil]>=7.4,<8.0",
   "python-multipart>=0.0.9,<1.0",
+  "geoip2>=4.8,<6.0",
 ]
 
 [project.optional-dependencies]

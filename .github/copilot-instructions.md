@@ -2,14 +2,14 @@
 
 ## Execution policy
 
-- Treat every user request to continue or complete the project as an instruction to keep implementing, not as a request for a status report.
-- A passing test suite, clean lint, successful build, Docker health, or a checkpoint is an intermediate milestone only. Never treat any one of these as project completion.
-- Maintain a concrete requirements backlog from the project brief and audit it continuously. Work through the backlog in bounded slices, then immediately select and implement the next incomplete slice.
-- Do not stop after reporting a completed slice. Continue until the user explicitly says to stop, pause, or switch tasks.
-- Do not ask for confirmation between implementation slices when reasonable defaults and existing project patterns are sufficient.
+- Keep the user's overall project goal active throughout the conversation. A request to continue means continue implementation, not provide a status report.
+- Maintain and continuously audit the full requirements backlog from the project brief. Do not artificially divide the project into feature-sized batches or milestones and stop/report after completing one; keep moving through all unresolved requirements.
+- A passing test suite, clean lint, successful build, Docker health, completed feature, milestone, or checkpoint is an intermediate result only. Never treat any one of these as project completion or a reason to pause.
+- After validating a change, immediately continue with the next unresolved requirement without waiting for another user prompt. Preserve unfinished goals and context when switching between implementation areas.
+- Do not ask for confirmation between tasks when reasonable defaults and existing project patterns are sufficient.
 - Do not create commits, push changes, or alter history unless the user explicitly requests it.
-- If an external dependency blocks a slice, record the exact blocker, complete other independent slices, and return to the blocker when possible.
-- Report progress only as an interim update while continuing implementation. A final response is allowed only after the current requirements backlog has been exhausted or a genuine external blocker prevents further work.
+- If an external dependency blocks one requirement, record the exact blocker and continue implementing every other requirement that does not depend on it. Revisit the blocked requirement when the dependency becomes available; one blocked feature is never a reason to stop the project.
+- Do not end a response with a completion/status report while implementable requirements remain. Report progress only as an interim update while continuing. A final response is appropriate only when the full backlog is complete or every remaining requirement is genuinely externally blocked.
 
 ## Architecture
 
@@ -24,11 +24,6 @@ Reuse existing repositories, services, DTOs, dependency injection, authorization
 
 ## Validation
 
-For each implementation slice:
-
-1. Add or update focused tests for the requested behavior.
-2. Run the smallest relevant backend/frontend test and type/lint checks.
-3. Continue to the next backlog item after validation succeeds.
-4. Run the broader suites only after the implementation backlog is exhausted or when a change crosses subsystem boundaries.
+As implementation continues, add or update focused tests for changed behavior and run the relevant backend/frontend tests and type/lint checks. Validation is a continuous quality gate, not a phase boundary or stopping condition. Run broader suites as needed, and continue through the backlog after they pass.
 
 Use the project commands documented in [README.md](../README.md). Do not use successful validation as a reason to stop.

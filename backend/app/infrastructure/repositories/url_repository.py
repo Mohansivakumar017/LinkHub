@@ -27,6 +27,18 @@ class URLRepository:
         )
         return result.scalars().first()
 
+    async def get_active_by_ids_for_org(
+        self, organization_id: UUID, ids: list[UUID]
+    ) -> list[URL]:
+        result = await self._session.execute(
+            select(URL).where(
+                URL.organization_id == organization_id,
+                URL.id.in_(ids),
+                URL.is_deleted.is_(False),
+            )
+        )
+        return list(result.scalars().all())
+
     async def get_by_short_code(self, short_code: str) -> URL | None:
         result = await self._session.execute(
             select(URL).where(URL.short_code == short_code, URL.is_deleted.is_(False))
@@ -58,7 +70,9 @@ class URLRepository:
         if search:
             pattern = f"%{search}%"
             query = query.where(
-                URL.short_code.ilike(pattern) | URL.title.ilike(pattern)
+                URL.short_code.ilike(pattern)
+                | URL.title.ilike(pattern)
+                | URL.original_url.ilike(pattern)
             )
         if archived is not None:
             query = query.where(URL.is_archived.is_(archived))
@@ -69,7 +83,8 @@ class URLRepository:
         }
         sort_column = sort_columns[sort]
         query = query.order_by(
-            sort_column.desc() if descending else sort_column.asc()
+            sort_column.desc() if descending else sort_column.asc(),
+            URL.id.desc() if descending else URL.id.asc(),
         )
         result = await self._session.execute(query.offset(offset).limit(limit))
         return list(result.scalars().all())
@@ -86,13 +101,18 @@ class URLRepository:
         await self._session.flush()
 
     async def bulk_soft_delete(self, organization_id: UUID, ids: list[UUID]) -> int:
-        count = 0
-        for url_id in ids:
-            item = await self.get_by_id(url_id)
-            if item and item.organization_id == organization_id and not item.is_deleted:
-                await self.soft_delete(item)
-                count += 1
-        return count
+        now = datetime.now(UTC).replace(tzinfo=None)
+        result = await self._session.execute(
+            update(URL)
+            .where(
+                URL.organization_id == organization_id,
+                URL.id.in_(ids),
+                URL.is_deleted.is_(False),
+            )
+            .values(is_deleted=True, deleted_at=now)
+        )
+        await self._session.flush()
+        return int(getattr(result, "rowcount", 0) or 0)
 
     async def is_alias_taken(self, alias: str) -> bool:
         result = await self._session.execute(

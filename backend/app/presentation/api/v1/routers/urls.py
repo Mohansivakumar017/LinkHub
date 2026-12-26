@@ -40,6 +40,7 @@ from app.core.dependencies import (
 )
 from app.infrastructure.db.models.user import User
 from app.infrastructure.db.session import get_db_session
+from app.infrastructure.geoip import get_geoip_location_resolver
 
 router = APIRouter(prefix="/urls", tags=["urls"])
 _LINK_RESPONSE_HEADERS = {"Cache-Control": "private, no-store"}
@@ -227,7 +228,12 @@ async def resolve_short_code(
     session: AsyncSession = Depends(get_db_session),
     current_user: User | None = Depends(get_optional_current_user),
 ) -> dict:
-    service = AnalyticsService(session)
+    service = AnalyticsService(
+        session,
+        geo_location_resolver=get_geoip_location_resolver(
+            get_settings().geoip_database_path
+        ),
+    )
     try:
         track_kwargs = (
             {"requester_user_id": current_user.id} if current_user else {}
@@ -238,8 +244,6 @@ async def resolve_short_code(
                 ip_address=request.client.host if request.client else None,
                 user_agent=request.headers.get("user-agent"),
                 referrer=request.headers.get("referer"),
-                country=request.headers.get("x-country"),
-                city=request.headers.get("x-city"),
             ),
             password=password,
             **track_kwargs,
@@ -263,7 +267,12 @@ async def redirect_short_code(
     current_user: User | None = Depends(get_optional_current_user),
 ) -> RedirectResponse:
     """Track a public link visit and redirect the browser to its destination."""
-    service = AnalyticsService(session)
+    service = AnalyticsService(
+        session,
+        geo_location_resolver=get_geoip_location_resolver(
+            get_settings().geoip_database_path
+        ),
+    )
     try:
         track_kwargs = (
             {"requester_user_id": current_user.id} if current_user else {}
@@ -274,8 +283,6 @@ async def redirect_short_code(
                 ip_address=request.client.host if request.client else None,
                 user_agent=request.headers.get("user-agent"),
                 referrer=request.headers.get("referer"),
-                country=request.headers.get("x-country"),
-                city=request.headers.get("x-city"),
             ),
             password=password,
             **track_kwargs,

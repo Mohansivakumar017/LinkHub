@@ -111,7 +111,7 @@ class FakeURLService:
 
 
 class FakeAnalyticsService:
-    def __init__(self, session) -> None:
+    def __init__(self, session, **kwargs) -> None:
         self._session = session
 
     async def track_click(self, short_code: str, context, password=None):

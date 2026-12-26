@@ -39,6 +39,15 @@ class FakeURLRepo:
     async def get_by_id(self, url_id):
         return self.items.get(url_id)
 
+    async def get_active_by_ids_for_org(self, organization_id, ids):
+        return [
+            item
+            for url_id in set(ids)
+            if (item := self.items.get(url_id)) is not None
+            and item.organization_id == organization_id
+            and not item.is_deleted
+        ]
+
     async def list_for_org(self, organization_id, include_deleted=False):
         return [i for i in self.items.values() if i.organization_id == organization_id and (include_deleted or not i.is_deleted)]
 
@@ -119,6 +128,37 @@ async def test_url_lifecycle_and_bulk() -> None:
     deleted_count = await service.bulk_delete(org_id, user_id, [created.id, duplicate.id])
     assert deleted_count == 2
     assert "acme-home" not in cache.items
+
+
+@pytest.mark.asyncio
+async def test_clearing_custom_alias_assigns_generated_code_and_invalidates_old_cache() -> None:
+    session = FakeSession()
+    repo = FakeURLRepo()
+    cache = FakeCache()
+    service = URLService(
+        session=session,
+        url_repo=repo,
+        membership_repo=FakeMemberRepo(True),
+        cache=cache,
+    )
+    organization_id = uuid4()
+    user_id = uuid4()
+    created = await service.create_url(
+        organization_id=organization_id,
+        owner_user_id=user_id,
+        original_url="https://example.com/campaign",
+        custom_alias="campaign-link",
+    )
+
+    updated = await service.update_url(
+        organization_id, user_id, created.id, custom_alias=None
+    )
+
+    assert updated.custom_alias is None
+    assert updated.short_code != "campaign-link"
+    assert 6 <= len(updated.short_code) <= 8
+    assert "campaign-link" not in cache.items
+    assert updated.short_code in cache.items
 
 
 @pytest.mark.asyncio

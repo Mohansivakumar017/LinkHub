@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +26,11 @@ class ClickContext:
     referrer: str | None
     country: str | None = None
     city: str | None = None
+
+
+class GeoLocationResolver(Protocol):
+    def lookup(self, ip_address: str | None) -> tuple[str | None, str | None]:
+        ...
 
 
 class AnalyticsPermissionDeniedError(Exception):
@@ -52,12 +57,14 @@ class AnalyticsService:
         url_repo: URLRepository | None = None,
         org_member_repo: OrganizationMemberRepository | None = None,
         cache: URLCache | None = None,
+        geo_location_resolver: GeoLocationResolver | None = None,
     ) -> None:
         self._session = session
         self._clicks = click_repo or ClickRepository(session)
         self._urls = url_repo or URLRepository(session)
         self._members = org_member_repo or OrganizationMemberRepository(session)
         self._cache = cache or RedisURLCache()
+        self._geo_location_resolver = geo_location_resolver
 
     async def track_click(
         self,
@@ -129,6 +136,11 @@ class AnalyticsService:
 
         visitor_key = self._make_visitor_key(context.ip_address, context.user_agent)
         browser, os_name, device = self._parse_user_agent(context.user_agent)
+        country, city = (
+            self._geo_location_resolver.lookup(context.ip_address)
+            if self._geo_location_resolver
+            else (None, None)
+        )
         await self._clicks.create_click(
             url_id=url.id,
             organization_id=url.organization_id,
@@ -139,8 +151,8 @@ class AnalyticsService:
             browser=browser,
             os=os_name,
             device=device,
-            country=None,
-            city=None,
+            country=country,
+            city=city,
         )
 
         should_archive = url.one_time or (url.click_limit is not None and click_count + 1 >= url.click_limit)

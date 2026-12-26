@@ -69,6 +69,14 @@ class AdminRepository:
         row = values.one()
         return {key: int(value) for key, value in row._mapping.items()}
 
+    async def active_user_count(self) -> int:
+        count = await self._session.scalar(
+            select(func.count())
+            .select_from(User)
+            .where(User.is_active.is_(True))
+        )
+        return int(count or 0)
+
     async def list_audit_logs(
         self,
         offset: int,

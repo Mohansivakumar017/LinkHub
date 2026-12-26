@@ -191,7 +191,7 @@ class AuthService:
         token = create_email_verification_token(subject=str(user.id))
         verification_url = (
             f"{get_settings().public_base_url.rstrip('/')}/auth"
-            f"?mode=verify&token={quote(token)}"
+            f"#mode=verify&token={quote(token)}"
         )
         await self._email_sender.send(
             EmailMessage(
@@ -237,7 +237,7 @@ class AuthService:
         await self._session.commit()
         reset_url = (
             f"{get_settings().public_base_url.rstrip('/')}/auth"
-            f"?mode=reset&token={quote(token)}"
+            f"#mode=reset&token={quote(token)}"
         )
         await self._email_sender.send(
             EmailMessage(

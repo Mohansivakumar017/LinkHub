@@ -9,6 +9,12 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -67,9 +73,9 @@ services:
       - /tmp
     volumes:
       - media_data:/app/media
+      - ./data/geoip:/app/geoip:ro
     networks:
-      public:
-        ipv4_address: 172.31.240.4
+      public: {}
       internal: {}
     deploy:
       resources:
@@ -118,12 +124,17 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_USE_TLS: "false"
-    command: celery -A app.infrastructure.workers.celery_app.celery_app worker -Q linkhub,emails,analytics,maintenance --loglevel=info
+    command: celery -A app.infrastructure.workers.celery_app.celery_app worker -Q linkhub,emails,analytics,maintenance --loglevel=info --concurrency=2 --hostname=worker@%h
     healthcheck:
-      test: ["CMD", "python", "-c", "import celery; from app.infrastructure.workers.celery_app import celery_app; print(celery_app.main)"]
+      test:
+        [
+          "CMD-SHELL",
+          "celery -A app.infrastructure.workers.celery_app.celery_app inspect ping --destination=worker@$(hostname) --timeout=5",
+        ]
       interval: 30s
-      timeout: 5s
+      timeout: 10s
       retries: 3
+      start_period: 30s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -160,6 +171,7 @@ services:
       public:
         ipv4_address: 172.31.240.6
       internal: {}
+      monitoring: {}
     deploy:
       resources:
         limits:
@@ -269,12 +281,19 @@ services:
     image: prom/prometheus:v2.54.1
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -289,11 +308,49 @@ services:
       public:
         ipv4_address: 172.31.240.3
       internal: {}
+      monitoring: {}
     deploy:
       resources:
         limits:
           cpus: "1.00"
           memory: 1024M
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    profiles: ["alerting"]
+    ports:
+      - "127.0.0.1:9093:9093"
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+      - "--cluster.listen-address="
+    configs:
+      - source: alertmanager_config
+        target: /etc/alertmanager/alertmanager.yml
+    secrets:
+      - source: alertmanager_smtp_password
+        target: alertmanager_smtp_password
+    volumes:
+      - alertmanager_data:/alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: "65534:65534"
+    tmpfs:
+      - /tmp
+    networks:
+      - monitoring
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
 
   grafana:
     image: grafana/grafana:11.2.0
@@ -301,6 +358,12 @@ services:
       - "127.0.0.1:3000:3000"
     depends_on:
       - prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     volumes:
       - grafana_data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -332,10 +395,38 @@ networks:
   internal:
     driver: bridge
     internal: true
+  monitoring:
+    driver: bridge
 
 volumes:
+  alertmanager_data:
   pg_data:
   grafana_data:
   media_data:
   prometheus_data:
   redis_data:
+
+configs:
+  alertmanager_config:
+    content: |
+      global:
+        smtp_smarthost: "${SMTP_HOST:-mailpit}:${SMTP_PORT:-1025}"
+        smtp_from: "${SMTP_FROM_EMAIL:-alerts@linkhub.local}"
+        smtp_auth_username: "${SMTP_USERNAME:-}"
+        smtp_auth_password_file: /run/secrets/alertmanager_smtp_password
+        smtp_require_tls: ${SMTP_USE_TLS:-false}
+      route:
+        receiver: email
+        group_by: [alertname, severity]
+        group_wait: 30s
+        group_interval: 5m
+        repeat_interval: 4h
+      receivers:
+        - name: email
+          email_configs:
+            - to: "${ALERT_EMAIL_TO:-admin@linkhub.local}"
+              send_resolved: true
+
+secrets:
+  alertmanager_smtp_password:
+    environment: SMTP_PASSWORD

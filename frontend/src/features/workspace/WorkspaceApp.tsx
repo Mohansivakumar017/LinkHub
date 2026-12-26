@@ -27,9 +27,10 @@ export function WorkspaceApp() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const linkedMode = params.get("mode");
-    const linkedToken = params.get("token");
+    const fragmentParams = new URLSearchParams(location.hash.slice(1));
+    const queryParams = new URLSearchParams(location.search);
+    const linkedMode = fragmentParams.get("mode") ?? queryParams.get("mode");
+    const linkedToken = fragmentParams.get("token") ?? queryParams.get("token");
     if (
       (linkedMode === "verify" || linkedMode === "reset")
       && linkedToken
@@ -41,8 +42,19 @@ export function WorkspaceApp() {
           ? "Your verification link is ready. Submit it to verify your email."
           : "Your reset link is ready. Choose a new password.",
       );
+      queryParams.delete("mode");
+      queryParams.delete("token");
+      const remainingQuery = queryParams.toString();
+      navigate(
+        {
+          pathname: location.pathname,
+          search: remainingQuery ? `?${remainingQuery}` : "",
+          hash: "",
+        },
+        { replace: true },
+      );
     }
-  }, [location.search]);
+  }, [location.hash, location.pathname, location.search, navigate]);
 
   const isLogin = mode === "login";
   const isRegister = mode === "register";
