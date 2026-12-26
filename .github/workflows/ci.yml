@@ -204,9 +204,15 @@ jobs:
           delivered=0
           for attempt in $(seq 1 45); do
             messages=$(curl --fail --silent http://localhost:8025/api/v1/messages)
-            if [[ "$messages" == *"LinkHub CI SMTP check"* ]]; then
-              delivered=1
-              break
+            message_id=$(jq -r \
+              '.messages[] | select(any(.To[]?; .Address == "ci@example.com")) | .ID' \
+              <<< "$messages" | head -n 1)
+            if [[ -n "$message_id" ]]; then
+              message=$(curl --fail --silent "http://localhost:8025/api/v1/message/$message_id")
+              if [[ "$message" == *"LinkHub CI SMTP check"* ]]; then
+                delivered=1
+                break
+              fi
             fi
             sleep 2
           done
