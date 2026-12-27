@@ -45,6 +45,12 @@ def test_production_accepts_explicit_security_configuration() -> None:
     )
 
     assert settings.environment == "production"
+    assert settings.allowed_hosts() == [
+        "127.0.0.1",
+        "app.acme.io",
+        "links.acme.io",
+        "localhost",
+    ]
 
 
 def test_settings_repr_does_not_expose_credentials_or_signing_secrets() -> None:

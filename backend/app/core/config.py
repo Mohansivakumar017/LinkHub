@@ -76,6 +76,18 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
+    def allowed_hosts(self) -> list[str]:
+        """Return production hostnames accepted by the HTTP host middleware."""
+        hosts = {"localhost", "127.0.0.1"}
+        public_host = urlsplit(self.public_base_url).hostname
+        if public_host:
+            hosts.add(public_host.lower())
+        for origin in self.cors_origins:
+            origin_host = urlsplit(origin).hostname
+            if origin_host:
+                hosts.add(origin_host.lower())
+        return sorted(hosts)
+
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":
         if self.environment != "production":

@@ -1,4 +1,5 @@
 import pytest
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
@@ -53,6 +54,46 @@ async def test_trusted_frontend_proxy_resolves_the_actual_client_ip() -> None:
     await middleware(scope, None, None)
 
     assert forwarded_client == [("198.51.100.17", 0)]
+
+
+@pytest.mark.asyncio
+async def test_trusted_host_middleware_rejects_unknown_host() -> None:
+    sent_status: list[int] = []
+
+    async def send(message) -> None:
+        if "status" in message:
+            sent_status.append(message["status"])
+
+    async def app(scope, receive, send) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [],
+            }
+        )
+
+    protected_app = TrustedHostMiddleware(
+        app,
+        allowed_hosts=["links.acme.io"],
+    )
+    allowed_scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/v1/health",
+        "headers": [(b"host", b"links.acme.io")],
+    }
+    rejected_scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/v1/health",
+        "headers": [(b"host", b"attacker.example")],
+    }
+
+    await protected_app(allowed_scope, None, send)
+    await protected_app(rejected_scope, None, send)
+
+    assert sent_status == [200, 400]
 
 
 async def _response() -> Response:
